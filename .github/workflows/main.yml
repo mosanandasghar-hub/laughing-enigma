@@ -1,0 +1,339 @@
+name: Build Afuma Water Play Store App (AAB, APK & PEM)
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "17"
+
+      - name: Install Android Command Line Tools & SDK
+        run: |
+          export ANDROID_HOME=$HOME/android-sdk
+          mkdir -p $ANDROID_HOME/cmdline-tools
+          curl -L -s https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -o cmdline-tools.zip
+          unzip -q cmdline-tools.zip -d $ANDROID_HOME/cmdline-tools
+          mv $ANDROID_HOME/cmdline-tools/cmdline-tools $ANDROID_HOME/cmdline-tools/latest
+
+          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --sdk_root=$ANDROID_HOME --licenses >/dev/null
+          $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --sdk_root=$ANDROID_HOME \
+            "platform-tools" \
+            "platforms;android-34" \
+            "build-tools;34.0.0"
+
+          echo "ANDROID_HOME=$ANDROID_HOME" >> $GITHUB_ENV
+          echo "ANDROID_SDK_ROOT=$ANDROID_HOME" >> $GITHUB_ENV
+          echo "$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools" >> $GITHUB_PATH
+
+      - name: Install ImageMagick & Curl
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y imagemagick curl
+
+      - name: Prepare Web Assets (Find index.html & Logo)
+        run: |
+          mkdir -p www
+          FOUND_HTML=$(find . -maxdepth 3 -not -path '*/.*' -iname "index.html" | head -n 1)
+
+          if [ -n "$FOUND_HTML" ]; then
+            echo "Found HTML file at: $FOUND_HTML"
+            cp "$FOUND_HTML" www/index.html
+          else
+            echo "No index.html found in repo, writing Afuma Water index.html..."
+            cat << 'HTML_EOF' > www/index.html
+          <!DOCTYPE html>
+          <html lang="ur" dir="rtl">
+          <head>
+          <meta charset="UTF-8">
+          <meta name="viewport" content="width=device-width, initial-scale=1.0">
+          <title>Afuma Water - کسٹمر ایپ</title>
+          <style>
+            * { box-sizing: border-box; }
+            body {
+              font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+              background: linear-gradient(160deg, #023e8a 0%, #0077b6 55%, #0096c7 100%);
+              margin: 0;
+              padding: 12px 12px 76px 12px;
+              min-height: 100vh;
+              color: #1e293b;
+            }
+            .app-container {
+              max-width: 450px;
+              margin: 0 auto;
+              background: #ffffff;
+              border-radius: 22px;
+              padding: 16px;
+              box-shadow: 0 14px 34px rgba(2, 62, 138, 0.35);
+            }
+            .top-bar {
+              display: flex;
+              justify-content: space-between;
+              align-items: center;
+              background: #f0f9ff;
+              border: 1px solid #bae6fd;
+              border-radius: 12px;
+              padding: 7px 12px;
+              font-size: 12.5px;
+              font-weight: 800;
+              color: #0369a1;
+              margin-bottom: 12px;
+            }
+            .time-box { text-align: right; direction: ltr; }
+            .date-box { text-align: left; direction: ltr; }
+            .brand-center { text-align: center; margin-bottom: 14px; }
+            .logo-circle {
+              width: 84px;
+              height: 84px;
+              border-radius: 50%;
+              object-fit: cover;
+              border: 3px solid #0284c7;
+              box-shadow: 0 6px 16px rgba(2, 132, 199, 0.28);
+              background: #e0f2fe;
+              display: block;
+              margin: 0 auto 8px auto;
+            }
+            .brand-name {
+              margin: 0;
+              font-size: 24px;
+              font-weight: 900;
+              color: #023e8a;
+              letter-spacing: 0.4px;
+            }
+            .section { display: none; }
+            .section.active { display: block; }
+            .page-subtitle {
+              text-align: center;
+              font-size: 15px;
+              font-weight: 800;
+              color: #0f172a;
+              background: #f1f5f9;
+              padding: 8px;
+              border-radius: 10px;
+              margin-bottom: 12px;
+            }
+            .input-group { margin-bottom: 9px; }
+            input, textarea {
+              width: 100%;
+              padding: 11px 12px;
+              border: 1.5px solid #cbd5e1;
+              border-radius: 11px;
+              font-size: 14.5px;
+              text-align: center;
+              background: #f8fafc;
+              color: #0f172a;
+              font-family: inherit;
+            }
+            .btn {
+              width: 100%;
+              padding: 12px;
+              border: none;
+              border-radius: 12px;
+              font-size: 15px;
+              font-weight: 800;
+              cursor: pointer;
+              color: #ffffff;
+              margin-top: 6px;
+              font-family: inherit;
+            }
+            .btn-primary { background: linear-gradient(135deg, #0284c7 0%, #0369a1 100%); }
+            .btn-success { background: linear-gradient(135deg, #16a34a 0%, #15803d 100%); }
+            .btn-warning { background: linear-gradient(135deg, #d97706 0%, #b45309 100%); }
+            .btn-list { background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%); }
+            .msg-box { margin-top: 9px; text-align: center; font-size: 13px; font-weight: 700; min-height: 20px; }
+            .switch-link { text-align: center; margin-top: 12px; font-size: 13.5px; font-weight: 700; color: #334155; }
+            .switch-link span { color: #0284c7; text-decoration: underline; cursor: pointer; font-weight: 800; }
+          </style>
+          </head>
+          <body>
+          <div class="app-container">
+            <div class="top-bar">
+              <div class="time-box" id="liveTime">--:--:--</div>
+              <div class="date-box" id="liveDate">--/--/----</div>
+            </div>
+            <div class="brand-center">
+              <img src="https://i.ibb.co/Qj77DTbD/136711.jpg" alt="Afuma Water" class="logo-circle">
+              <h1 class="brand-name">Afuma Water</h1>
+            </div>
+            <div id="loginSection" class="section active">
+              <div class="page-subtitle">کسٹمر لاگ ان (Login)</div>
+              <div class="input-group"><input type="tel" id="loginPhone" placeholder="موبائل نمبر درج کریں (03001234567)"></div>
+              <div class="input-group"><input type="password" id="loginPass" placeholder="پاسورڈ درج کریں"></div>
+              <div class="input-group"><input type="password" id="loginPin" inputmode="numeric" placeholder="پن کوڈ (PIN) درج کریں"></div>
+              <button type="button" class="btn btn-primary" onclick="alert('Afuma Water Customer App')">لاگ ان کریں</button>
+              <div class="switch-link">نیا اکاؤنٹ بنانا چاہتے ہیں؟ <span onclick="toggleAuth('registerSection')">یہاں رجسٹر کریں</span></div>
+            </div>
+            <div id="registerSection" class="section">
+              <div class="page-subtitle">نیا کسٹمر رجسٹریشن</div>
+              <div class="input-group"><input type="text" placeholder="اپنا پورا نام لکھیں"></div>
+              <div class="input-group"><input type="tel" placeholder="موبائل نمبر (03001234567)"></div>
+              <div class="input-group"><input type="password" placeholder="پاسورڈ لکھیں"></div>
+              <div class="input-group"><input type="password" inputmode="numeric" placeholder="پن کوڈ (PIN) لکھیں"></div>
+              <button type="button" class="btn btn-success" onclick="alert('رجسٹریشن موڈ')">رجسٹر کریں</button>
+              <div class="switch-link">پہلے سے اکاؤنٹ موجود ہے؟ <span onclick="toggleAuth('loginSection')">لاگ ان پیج پر جائیں</span></div>
+            </div>
+          </div>
+          <script>
+            function updateClock() {
+              const now = new Date();
+              document.getElementById('liveTime').innerText = "🕒 " + now.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true });
+              document.getElementById('liveDate').innerText = "📅 " + now.toLocaleDateString('en-GB');
+            }
+            setInterval(updateClock, 1000);
+            updateClock();
+            function toggleAuth(id) {
+              document.querySelectorAll('.section').forEach(s => s.classList.remove('active'));
+              document.getElementById(id).classList.add('active');
+            }
+          </script>
+          </body>
+          </html>
+          HTML_EOF
+          fi
+
+          curl -L -s "https://i.ibb.co/Qj77DTbD/136711.jpg" -o www/logo_raw.jpg
+
+          cat << 'EOF' > www/manifest.json
+          {
+            "name": "Afuma Water",
+            "short_name": "Afuma Water",
+            "start_url": "./index.html",
+            "display": "standalone",
+            "background_color": "#023e8a",
+            "theme_color": "#0284c7",
+            "icons": [
+              {
+                "src": "https://i.ibb.co/Qj77DTbD/136711.jpg",
+                "sizes": "512x512",
+                "type": "image/jpeg"
+              }
+            ]
+          }
+          EOF
+
+          cat << 'EOF' > www/sw.js
+          self.addEventListener('install', (e) => {
+            self.skipWaiting();
+          });
+          self.addEventListener('fetch', (e) => {
+            e.respondWith(fetch(e.request).catch(() => caches.match(e.request)));
+          });
+          EOF
+
+      - name: Initialize Capacitor Android Project
+        run: |
+          npm init -y
+          npm install @capacitor/core @capacitor/cli @capacitor/android
+
+          cat << 'EOF' > capacitor.config.json
+          {
+            "appId": "com.afumawater.customer",
+            "appName": "Afuma Water",
+            "webDir": "www",
+            "server": {
+              "androidScheme": "https"
+            }
+          }
+          EOF
+
+          npx cap add android
+
+      - name: Generate App Icons (up to 512x512) from Logo
+        run: |
+          RES_DIR="android/app/src/main/res"
+          convert www/logo_raw.jpg -resize 72x72\!   "$RES_DIR/mipmap-hdpi/ic_launcher.png"
+          convert www/logo_raw.jpg -resize 96x96\!   "$RES_DIR/mipmap-xhdpi/ic_launcher.png"
+          convert www/logo_raw.jpg -resize 144x144\! "$RES_DIR/mipmap-xxhdpi/ic_launcher.png"
+          convert www/logo_raw.jpg -resize 192x192\! "$RES_DIR/mipmap-xxxhdpi/ic_launcher.png"
+          convert www/logo_raw.jpg -resize 512x512\! "$RES_DIR/mipmap-xxxhdpi/ic_launcher_round.png"
+
+          cp "$RES_DIR/mipmap-hdpi/ic_launcher.png"    "$RES_DIR/mipmap-hdpi/ic_launcher_round.png"
+          cp "$RES_DIR/mipmap-xhdpi/ic_launcher.png"   "$RES_DIR/mipmap-xhdpi/ic_launcher_round.png"
+          cp "$RES_DIR/mipmap-xxhdpi/ic_launcher.png"  "$RES_DIR/mipmap-xxhdpi/ic_launcher_round.png"
+
+      - name: Set Play Store Version Code & Version Name
+        run: |
+          VERSION_CODE=${{ github.run_number }}
+          VERSION_NAME="1.0.${{ github.run_number }}"
+          GRADLE_FILE="android/app/build.gradle"
+          sed -i "s/versionCode [0-9]*/versionCode ${VERSION_CODE}/g" "$GRADLE_FILE"
+          sed -i "s/versionName \"[^\"]*\"/versionName \"${VERSION_NAME}\"/g" "$GRADLE_FILE"
+
+      - name: Generate Release Keystore & Export PEM Key
+        run: |
+          mkdir -p signing
+          keytool -genkeypair -v \
+            -keystore signing/afuma-release.keystore \
+            -alias afuma_alias \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -storepass AfumaWater123 \
+            -keypass AfumaWater123 \
+            -dname "CN=Afuma Water, OU=Customer App, O=Afuma Water, L=Lahore, S=Punjab, C=PK"
+
+          keytool -export -rfc \
+            -keystore signing/afuma-release.keystore \
+            -alias afuma_alias \
+            -storepass AfumaWater123 \
+            -file signing/afuma-upload-key.pem
+
+      - name: Build Signed AAB & Signed APK
+        run: |
+          npx cap sync android
+          cd android
+          chmod +x gradlew
+
+          ./gradlew bundleRelease \
+            -Pandroid.injected.signing.store.file=../signing/afuma-release.keystore \
+            -Pandroid.injected.signing.store.password=AfumaWater123 \
+            -Pandroid.injected.signing.key.alias=afuma_alias \
+            -Pandroid.injected.signing.key.password=AfumaWater123
+
+          ./gradlew assembleRelease \
+            -Pandroid.injected.signing.store.file=../signing/afuma-release.keystore \
+            -Pandroid.injected.signing.store.password=AfumaWater123 \
+            -Pandroid.injected.signing.key.alias=afuma_alias \
+            -Pandroid.injected.signing.key.password=AfumaWater123
+
+          cd ..
+          mkdir -p output
+          cp android/app/build/outputs/bundle/release/app-release.aab output/Afuma-Water-PlayStore.aab
+          cp android/app/build/outputs/apk/release/app-release.apk output/Afuma-Water.apk
+          cp signing/afuma-upload-key.pem output/Afuma-Water-Upload-Key.pem
+
+      - name: Upload AAB Artifact (For Google Play Console)
+        uses: actions/upload-artifact@v4
+        with:
+          name: Afuma-Water-AAB
+          path: output/Afuma-Water-PlayStore.aab
+
+      - name: Upload APK Artifact (For Direct Install)
+        uses: actions/upload-artifact@v4
+        with:
+          name: Afuma-Water-APK
+          path: output/Afuma-Water.apk
+
+      - name: Upload PEM Key Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Afuma-Water-PEM-KEY
+          path: output/Afuma-Water-Upload-Key.pem
